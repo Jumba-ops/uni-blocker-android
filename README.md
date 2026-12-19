@@ -90,9 +90,9 @@ Only works when no block is running.
 
 On Windows with Android Studio, SDK platform 35 and build tools 36.0.0:
 
-`powershell -ExecutionPolicy Bypass -File build.ps1`
+`powershell -ExecutionPolicy Bypass -File code\build.ps1`
 
-This runs the rule tests and makes `build\uni-blocker.apk`.
+This runs the rule tests and makes `code\build\uni-blocker.apk`.
 
 ## Licence
 
