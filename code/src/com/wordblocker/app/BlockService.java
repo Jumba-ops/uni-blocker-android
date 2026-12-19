@@ -1,14 +1,21 @@
 package com.wordblocker.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
@@ -72,6 +79,10 @@ public class BlockService extends AccessibilityService {
         }
     }
 
+    /** True while Android has us running. The switch in Settings can be on without that. */
+    static volatile boolean running;
+
+    private boolean notified;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable check = this::check;
     private final Map<String, Long> unreadSince = new HashMap<>();
@@ -86,6 +97,7 @@ public class BlockService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         store = new Store(this);
+        running = true;
         check();
     }
 
@@ -130,6 +142,8 @@ public class BlockService extends AccessibilityService {
             if (longestWeb == null || b.until > longestWeb.until) longestWeb = b;
         }
 
+        notice(longest != null);
+
         Hit hit = null;
         boolean keep = false;
         boolean again = false;
@@ -151,7 +165,7 @@ public class BlockService extends AccessibilityService {
 
             if (GUARDED.contains(app)) {
                 again |= longest != null;
-                if (longest != null && showsUs(root)) {
+                if (longest != null && canStopUs(root)) {
                     hit = new Hit(Why.SETTINGS, app, longest);
                 }
                 continue;
@@ -195,6 +209,35 @@ public class BlockService extends AccessibilityService {
         if (cover != null || again) handler.postDelayed(check, 500);
     }
 
+    /** Shows a notification while something is blocked. That makes the phone less likely to stop us. */
+    private void notice(boolean on) {
+        if (on == notified) return;
+        notified = on;
+        if (!on) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            return;
+        }
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
+                "running", "Blocking is on", NotificationManager.IMPORTANCE_LOW));
+        Notification n = new Notification.Builder(this, "running")
+                .setSmallIcon(R.drawable.small_lock)
+                .setContentTitle("Blocking is on")
+                .setContentText("Tap to see your blocks.")
+                .setContentIntent(PendingIntent.getActivity(this, 0,
+                        new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE))
+                .setOngoing(true)
+                .build();
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(1, n);
+            }
+        } catch (RuntimeException e) {
+            Log.w("UniBlocker", "No notification", e); // Blocking still works without it.
+        }
+    }
+
     /** Finds the address, the title and the web page in a browser window. */
     private Page read(String app, AccessibilityNodeInfo root) {
         Page page = new Page();
@@ -220,10 +263,7 @@ public class BlockService extends AccessibilityService {
                 address(page, node);
                 store.rememberBrowser(app, id);
             }
-            for (int c = 0; c < node.getChildCount(); c++) {
-                AccessibilityNodeInfo child = node.getChild(c);
-                if (child != null) todo.add(child);
-            }
+            addChildren(node, todo);
         }
         // No address bar found, but the title is readable: that is enough to check it.
         if (bar == null && page.title != null) store.rememberBrowser(app, "");
@@ -240,10 +280,57 @@ public class BlockService extends AccessibilityService {
         return firstText(web, text -> Rules.inText(text, blocks, true));
     }
 
-    /** Is our name on this Settings page? Android's own text search misses the newer pages. */
-    private boolean showsUs(AccessibilityNodeInfo root) {
+    /**
+     * Could this app be switched off or removed on this Settings page? A list that only leads to our page is fine.
+     * Looks at every text itself, because Android's own text search misses the newer pages.
+     */
+    private boolean canStopUs(AccessibilityNodeInfo root) {
         String name = getString(R.string.app_name);
-        return firstText(root, text -> text != null && text.toString().contains(name) ? name : null) != null;
+        ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
+        todo.add(root);
+        for (int i = 0; i < MAX_PARTS && !todo.isEmpty(); i++) {
+            AccessibilityNodeInfo node = todo.poll();
+            boolean ours = has(node.getText(), name) || has(node.getContentDescription(), name);
+            if (ours && !node.isEditable() && !plainRow(node)) return true;
+            addChildren(node, todo);
+        }
+        return false;
+    }
+
+    private static boolean has(CharSequence text, String name) {
+        return text != null && text.toString().contains(name);
+    }
+
+    /** Is this text in a list row that only opens another page? If unsure: no, so the page gets covered. */
+    private static boolean plainRow(AccessibilityNodeInfo text) {
+        boolean opens = false;
+        AccessibilityNodeInfo row = text;
+        for (int i = 0; i < 30; i++) {
+            opens |= row.isClickable();
+            AccessibilityNodeInfo parent = row.getParent();
+            if (parent == null) return false; // Not in a list: a page title or a question.
+            if (parent.getCollectionInfo() != null || parent.isScrollable()) return opens && !hasSwitch(row);
+            row = parent;
+        }
+        return false;
+    }
+
+    private static boolean hasSwitch(AccessibilityNodeInfo row) {
+        ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
+        todo.add(row);
+        while (!todo.isEmpty()) {
+            AccessibilityNodeInfo node = todo.poll();
+            if (node.isCheckable()) return true;
+            addChildren(node, todo);
+        }
+        return false;
+    }
+
+    private static void addChildren(AccessibilityNodeInfo node, ArrayDeque<AccessibilityNodeInfo> todo) {
+        for (int c = 0; c < node.getChildCount(); c++) {
+            AccessibilityNodeInfo child = node.getChild(c);
+            if (child != null) todo.add(child);
+        }
     }
 
     /** Goes through all texts until "look" returns something. */
@@ -255,10 +342,7 @@ public class BlockService extends AccessibilityService {
             String found = look.apply(node.getText());
             if (found == null) found = look.apply(node.getContentDescription());
             if (found != null) return found;
-            for (int c = 0; c < node.getChildCount(); c++) {
-                AccessibilityNodeInfo child = node.getChild(c);
-                if (child != null) todo.add(child);
-            }
+            addChildren(node, todo);
         }
         return null;
     }
@@ -370,7 +454,14 @@ public class BlockService extends AccessibilityService {
     public void onInterrupt() {}
 
     @Override
+    public boolean onUnbind(Intent intent) {
+        running = false;
+        return super.onUnbind(intent);
+    }
+
+    @Override
     public void onDestroy() {
+        running = false;
         handler.removeCallbacksAndMessages(null);
         hide();
         super.onDestroy();

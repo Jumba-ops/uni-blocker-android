@@ -8,7 +8,7 @@ import java.util.TreeMap;
 
 /** The block rules. No Android code in here, so they can be tested on a PC. */
 final class Rules {
-    static final int MAX_MINUTES = 31 * 24 * 60; // One month, so a wrong date can't lock something for long.
+    static final int MAX_MINUTES = 184 * 24 * 60; // Six months, so a wrong date can't lock something for years.
 
     /** One block. Strict is only for words and also checks the text on the page. */
     static final class Block {
@@ -58,7 +58,7 @@ final class Rules {
         if (kind == Kind.WORD && key.length() < 2) return "Use at least 2 letters.";
         if (kind == Kind.WORD && "https://www.".contains(key)) return "That would block every website.";
         if (until <= now) return "Pick a time in the future.";
-        if (until > now + MAX_MINUTES * 60000L) return "Pick a time within 1 month (31 days).";
+        if (until > now + MAX_MINUTES * 60000L) return "Pick a time within 6 months (184 days).";
         Block old = blocks.get(key);
         if (old != null && until < old.until) return "A block can be made longer, not shorter.";
         if (old != null && old.strict && !strict) return "This word stays on Strict until its block ends.";

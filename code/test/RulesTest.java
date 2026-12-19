@@ -18,8 +18,8 @@ public class RulesTest {
         check(b.get("apple pie").until == 3 * min && b.get("apple pie").from == 0, "keeps its start");
         check(Rules.add(b, Rules.Kind.WORD, "x", false, min, 0) != null, "too short a word");
         check(Rules.add(b, Rules.Kind.WORD, "www", false, min, 0) != null, "every website");
-        check(Rules.add(b, Rules.Kind.WORD, "banana", false, 32 * 24 * 60 * min, 0) != null, "more than a month");
-        check(Rules.add(new TreeMap<>(), Rules.Kind.WORD, "banana", false, 31 * 24 * 60 * min, 0) == null, "one month");
+        check(Rules.add(b, Rules.Kind.WORD, "banana", false, 185L * 24 * 60 * min, 0) != null, "more than six months");
+        check(Rules.add(new TreeMap<>(), Rules.Kind.WORD, "banana", false, 184L * 24 * 60 * min, 0) == null, "six months");
         check(Rules.add(b, Rules.Kind.WORD, "banana", false, 0, 5) != null, "past");
 
         check(Rules.inAddress("google.com/search?q=Apple+Pie&x=1", b) != null, "plus");

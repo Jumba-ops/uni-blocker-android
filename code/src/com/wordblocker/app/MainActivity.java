@@ -1,15 +1,23 @@
 package com.wordblocker.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.app.admin.DevicePolicyManager;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.Process;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.format.DateFormat;
@@ -46,6 +54,7 @@ public class MainActivity extends Activity {
     private Rules.Kind kind = Rules.Kind.WORD;
     private final Map<String, String> chosen = new TreeMap<>(); // Ticked apps: id -> name
     private boolean loading;
+    private State shown;
 
     private LinearLayout setup;
     private TextView status;
@@ -156,7 +165,26 @@ public class MainActivity extends Activity {
         return DateFormat.getMediumDateFormat(this).format(d) + ", " + DateFormat.getTimeFormat(this).format(d);
     }
 
-    private boolean serviceOn() {
+    private enum State { ON, OFF, WAITING, STOPPED }
+
+    /** The switch in Settings stays on when the phone has stopped us. So also check that we really run. */
+    private State state() {
+        if (!switchedOn()) return State.OFF;
+        if (BlockService.running) return State.ON;
+        // Right after the app starts, Android needs a moment to connect the service.
+        return SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime() < 4000 ? State.WAITING : State.STOPPED;
+    }
+
+    private void open(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    private boolean switchedOn() {
         String on = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
         if (on == null) return false;
         ComponentName ours = new ComponentName(this, BlockService.class);
@@ -230,16 +258,39 @@ public class MainActivity extends Activity {
 
     /** Shows what is turned on and lists the blocks. Those in "added" slide in. */
     private void refresh(Set<String> added) {
-        boolean on = serviceOn();
+        shown = state();
+        boolean on = shown == State.ON;
+        boolean good = on || shown == State.WAITING;
+        Map<String, Rules.Block> blocks = store.active();
         ComponentName admin = new ComponentName(this, Admin.class);
         boolean safe = getSystemService(DevicePolicyManager.class).isAdminActive(admin);
-        status.setText(on ? "On" : "Off");
-        status.setTextColor(getColor(on ? R.color.main : R.color.bad));
-        status.setBackground(Ui.box(this, on ? R.color.tint : R.color.card, on ? 0 : R.color.bad));
+        status.setText(on ? "On" : shown == State.OFF ? "Off" : shown == State.STOPPED ? "Stopped" : "Starting…");
+        status.setTextColor(getColor(good ? R.color.main : R.color.bad));
+        status.setBackground(Ui.box(this, good ? R.color.tint : R.color.card, good ? 0 : R.color.bad));
 
         setup.removeAllViews();
-        if (!on) {
-            setup.addView(Ui.button(this, "Turn on blocking (Accessibility)", true,
+        // While we run during a block, these pages are covered, because they could also switch us off.
+        if (!on || blocks.isEmpty()) {
+            if (!getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName())) {
+                setup.addView(Ui.button(this, "Don't stop it to save battery", false, v -> open(
+                        new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName())))), Ui.wide(this, 8));
+            }
+            if (Build.MANUFACTURER.equalsIgnoreCase("Xiaomi") && !store.autostartOpened()) {
+                setup.addView(Ui.button(this, "Turn on Autostart (Xiaomi)", false, v -> {
+                    store.rememberAutostart();
+                    open(new Intent().setClassName("com.miui.securitycenter",
+                            "com.miui.permcenter.autostart.AutoStartManagementActivity"));
+                }), Ui.wide(this, 8));
+            }
+        }
+        if (shown == State.STOPPED) {
+            setup.addView(Ui.text(this, "Your phone stopped Uni Blocker, so nothing is blocked right now. "
+                    + "Switch it off and on again in Accessibility.", 15, R.color.bad, false), Ui.wide(this, 8));
+        }
+        if (!good) {
+            setup.addView(Ui.button(this, shown == State.STOPPED ? "Restart blocking (Accessibility)"
+                            : "Turn on blocking (Accessibility)", true,
                     v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))), Ui.wide(this, 8));
         }
         if (!safe) {
@@ -250,7 +301,6 @@ public class MainActivity extends Activity {
                     Ui.wide(this, 8));
         }
 
-        Map<String, Rules.Block> blocks = store.active();
         list.removeAllViews();
         leftTexts.clear();
         if (blocks.isEmpty()) list.addView(Ui.text(this, "Nothing is blocked.", 16, R.color.text, false), Ui.wide(this, 8));
@@ -289,7 +339,7 @@ public class MainActivity extends Activity {
     private void tick() {
         handler.removeCallbacks(tick);
         Map<String, Rules.Block> blocks = store.active();
-        if (blocks.size() != leftTexts.size()) refresh(Set.of());
+        if (blocks.size() != leftTexts.size() || state() != shown) refresh(Set.of());
         else times(blocks);
         handler.postDelayed(tick, 1000);
     }
@@ -314,7 +364,7 @@ public class MainActivity extends Activity {
     }
 
     private void confirm() {
-        if (!serviceOn()) {
+        if (state() != State.ON) {
             message.setText("Turn on blocking first, with the button at the top.");
             return;
         }
@@ -358,5 +408,10 @@ public class MainActivity extends Activity {
         refresh(added);
         lock.close();
         lock.announceForAccessibility("Locked");
+        // The notification helps to keep us running. Blocking also works if you refuse it.
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
     }
 }

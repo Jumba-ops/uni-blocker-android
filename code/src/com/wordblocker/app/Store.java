@@ -92,6 +92,15 @@ final class Store {
         ends.commit();
     }
 
+    /** Android can't tell us if Autostart is on, so we only remember that its page was opened. */
+    boolean autostartOpened() {
+        return clock.getBoolean("autostart", false);
+    }
+
+    void rememberAutostart() {
+        clock.edit().putBoolean("autostart", true).apply();
+    }
+
     /** null = we have never been able to read this browser. */
     String addressBar(String browser) {
         return browsers.getString(browser, null);

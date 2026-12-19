@@ -16,7 +16,7 @@ New-Item -ItemType Directory build\classes, build\test, build\dex, build\gen | O
 & "$bin\java.exe" -cp build\test com.wordblocker.app.RulesTest; Test-Step 'Rule tests'
 
 & "$tools\aapt2.exe" compile --dir res -o build\res.zip; Test-Step 'Resources'
-& "$tools\aapt2.exe" link -o build\raw.apk -I $android --manifest AndroidManifest.xml --min-sdk-version 29 --target-sdk-version 34 --version-code 5 --version-name 0.5 --java build\gen build\res.zip; Test-Step 'Packing'
+& "$tools\aapt2.exe" link -o build\raw.apk -I $android --manifest AndroidManifest.xml --min-sdk-version 29 --target-sdk-version 34 --version-code 8 --version-name 0.8 --java build\gen build\res.zip; Test-Step 'Packing'
 $src = (Get-ChildItem src, build\gen -Recurse -Filter *.java).FullName
 & "$bin\javac.exe" --release 11 -encoding UTF-8 -Xlint:-options -classpath $android -d build\classes $src; Test-Step 'App build'
 & "$bin\jar.exe" cf build\classes.jar -C build\classes .; Test-Step 'Class file'

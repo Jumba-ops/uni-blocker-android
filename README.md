@@ -6,25 +6,27 @@ Block words, apps and websites on your phone until a date you choose. Made for p
 
 | Version | Blocks | Longest block | Download |
 |---|---|---|---|
-| **0.5** (newest) | Words, apps and websites | 1 month | **[⬇ Download 0.5](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.5/uni-blocker.apk)** |
+| **0.8** (newest) | Words, apps and websites | 6 months | **[⬇ Download 0.8](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.8/uni-blocker.apk)** |
+| **0.5** | Words, apps and websites | 1 month | **[⬇ Download 0.5](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.5/uni-blocker.apk)** |
 | **0.4** (old name: Word Blocker) | Words only | 1 year | **[⬇ Download 0.4](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.4/word-blocker.apk)** |
 
 Needs Android 10 or newer. [How to install](#install)
 
-You can only have one version on your phone. Installing 0.5 over 0.4 keeps your blocks. To go back to 0.4, uninstall 0.5 first, which only works when no block is running.
+You can only have one version on your phone. Installing a newer version over an older one keeps your blocks. To go back to an older one, uninstall the app first, which only works when no block is running.
 
 > **Early version. A block can't be undone.** There is no unlock button. Start with a 1 hour block to see if it works on your phone.
 
 ## What it does
 
-This describes version 0.5. Version 0.4 only blocks words, for up to 1 year.
+This describes version 0.8. Version 0.5 blocks the same things for up to 1 month, but covers more of Settings and phones stop it more easily. Version 0.4 only blocks words, for up to 1 year.
 
 - **Words:** covers web pages that contain a word you blocked. **Normal** checks the web address and the page title. **Strict** also checks the text on the page.
 - **Apps:** covers the apps you picked when you open them.
 - **Websites:** covers the websites you typed in. `youtube.com` blocks the whole site, `reddit.com/r/games` only that part.
-- Lasts 1 hour, 1 day, 1 week, or until any date within 1 month (31 days).
+- Lasts 1 hour, 1 day, 1 week, or until any date within 6 months (184 days).
 - Covers browsers it can't read while a word or website block is running.
-- Covers its own pages in Settings during a block, so it is harder to switch off or uninstall.
+- Covers the pages in Settings where you could switch it off or uninstall it during a block. The rest of Settings stays open.
+- Shows a notification while a block is running, if you allow it.
 
 ## Install
 
@@ -34,9 +36,12 @@ You need a phone with Android 10 or newer. iPhones don't work.
 2. Open the file and allow the installation if Android asks.
 3. Open the app and tap **Turn on blocking (Accessibility)**. Switch on the app there. The badge in the app should say **On**.
 4. Optional: tap **Turn on uninstall protection**.
-5. Open any website once in each browser you use, so the app can learn to read it.
+5. Tap **Don't stop it to save battery** and allow it. On Xiaomi, Redmi and POCO phones, also tap **Turn on Autostart (Xiaomi)** and switch on Uni Blocker. Do this before you start a block.
+6. Open any website once in each browser you use, so the app can learn to read it.
 
 Google Play Protect may warn about the app or block it, because it doesn't come from the Play Store and uses Accessibility. Only install it if you trust it. The full code is here to check.
+
+Is the switch in Accessibility greyed out? Open Settings > Apps > Uni Blocker, tap the three dots at the top and tap **Allow restricted settings**.
 
 ## Use
 
@@ -73,11 +78,12 @@ It makes giving in slower and harder. It can't make it impossible.
 | Test | Result |
 |---|---|
 | Chrome on a virtual phone with Android 17 (version 0.3) | Passed |
-| Xiaomi Redmi Note 12 Pro+ with Android 14 | Words, apps and websites: basic use works (version 0.5) |
+| Xiaomi Redmi Note 12 Pro+ with Android 14 | Basic use works (version 0.8) |
+| Settings pages on a virtual phone with Android 17 | Lists stay open, the app's own pages are covered (version 0.8) |
 | Phone restart and clock change during a block | Passed in version 0.2, not repeated since |
 | Edge, Opera, Firefox, Mi Browser, Samsung Internet | Not confirmed |
 
-Some phones stop apps to save battery. If blocking stops, turn off the battery limit for Uni Blocker.
+Some phones stop apps to save battery. Then the badge in the app says **Stopped** and nothing is blocked. Tap **Restart blocking (Accessibility)**, switch Uni Blocker off and on again there, and do step 5 of [Install](#install).
 
 ## Uninstall
 
