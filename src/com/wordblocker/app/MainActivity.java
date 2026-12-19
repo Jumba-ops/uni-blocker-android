@@ -14,16 +14,21 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.text.format.DateFormat;
 import android.view.Gravity;
+import android.view.View;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.Locale;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 
 /** The app's only screen: setup, new block and the list of blocks. */
 public class MainActivity extends Activity {
@@ -38,11 +43,20 @@ public class MainActivity extends Activity {
     private int minutes = QUICK[0]; // 0 = a date was picked instead
     private long picked;
     private boolean strict;
+    private Rules.Kind kind = Rules.Kind.WORD;
+    private final Map<String, String> chosen = new TreeMap<>(); // Ticked apps: id -> name
+    private boolean loading;
 
     private LinearLayout setup;
     private TextView status;
     private Ui.Lock lock;
+    private TextView words;
+    private TextView apps;
+    private TextView sites;
     private EditText word;
+    private TextView choose;
+    private View strictPart;
+    private View strictLabel;
     private TextView date;
     private TextView normal;
     private TextView strictly;
@@ -78,14 +92,16 @@ public class MainActivity extends Activity {
         size.height = Ui.dp(this, 64);
         page.addView(lock, size);
 
-        word = new EditText(this);
-        word.setHint("Word to block");
-        word.setInputType(InputType.TYPE_CLASS_TEXT);
-        word.setTextColor(getColor(R.color.text));
-        word.setHintTextColor(getColor(R.color.soft));
-        word.setBackground(Ui.box(this, R.color.card, R.color.line));
-        word.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        words = Ui.button(this, "Words", false, v -> setKind(Rules.Kind.WORD));
+        apps = Ui.button(this, "Apps", false, v -> setKind(Rules.Kind.APP));
+        sites = Ui.button(this, "Websites", false, v -> setKind(Rules.Kind.SITE));
+        page.addView(Ui.row(this, words, apps, sites), Ui.wide(this, 12));
+        word = Ui.field(this, "");
         page.addView(word, Ui.wide(this, 12));
+        choose = Ui.button(this, "", false, v -> chooseApps());
+        page.addView(choose, Ui.wide(this, 12));
+        hint = Ui.text(this, "", 14, R.color.soft, false);
+        page.addView(hint, Ui.wide(this, 6));
 
         page.addView(Ui.text(this, "Block for", 14, R.color.soft, false), Ui.wide(this, 16));
         for (int i = 0; i < QUICK.length; i++) {
@@ -99,12 +115,12 @@ public class MainActivity extends Activity {
         date = Ui.button(this, "", false, v -> pickDate());
         page.addView(date, Ui.wide(this, 8));
 
-        page.addView(Ui.text(this, "How strict", 14, R.color.soft, false), Ui.wide(this, 16));
+        strictLabel = Ui.text(this, "How strict", 14, R.color.soft, false);
+        page.addView(strictLabel, Ui.wide(this, 16));
         normal = Ui.button(this, "Normal", false, v -> setStrict(false));
         strictly = Ui.button(this, "Strict", false, v -> setStrict(true));
-        page.addView(Ui.row(this, normal, strictly), Ui.wide(this, 6));
-        hint = Ui.text(this, "", 14, R.color.soft, false);
-        page.addView(hint, Ui.wide(this, 6));
+        strictPart = Ui.row(this, normal, strictly);
+        page.addView(strictPart, Ui.wide(this, 6));
 
         go = Ui.button(this, "Lock", true, v -> confirm());
         page.addView(go, Ui.wide(this, 20));
@@ -119,13 +135,13 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(page);
         setContentView(scroll);
-        choices();
+        setKind(kind);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refresh(null);
+        refresh(Set.of());
         tick();
     }
 
@@ -156,9 +172,55 @@ public class MainActivity extends Activity {
         date.setText(minutes == 0 ? when(picked) : "Pick a date and time");
         Ui.pick(normal, !strict);
         Ui.pick(strictly, strict);
-        hint.setText(strict
-                ? "Also checks the text on the page. Blocks more pages."
-                : "Checks the web address and the page title.");
+        boolean isWord = kind == Rules.Kind.WORD, isApp = kind == Rules.Kind.APP;
+        Ui.pick(words, isWord);
+        Ui.pick(apps, isApp);
+        Ui.pick(sites, kind == Rules.Kind.SITE);
+        word.setVisibility(isApp ? View.GONE : View.VISIBLE);
+        choose.setVisibility(isApp ? View.VISIBLE : View.GONE);
+        strictLabel.setVisibility(isWord ? View.VISIBLE : View.GONE);
+        strictPart.setVisibility(isWord ? View.VISIBLE : View.GONE);
+        choose.setText(loading ? "Loading…" : chosen.isEmpty() ? "Choose apps" : String.join(", ", chosen.values()));
+        hint.setText(isApp ? "Covers the app when you open it. Phone and Settings can't be blocked."
+                : !isWord ? "Blocks the whole website in your browsers. A longer link blocks only that part."
+                : strict ? "Strict: also checks the text on the page. Blocks more pages."
+                : "Normal: checks the web address and the page title.");
+    }
+
+    private void setKind(Rules.Kind k) {
+        if (k != kind) word.setText("");
+        kind = k;
+        boolean site = k == Rules.Kind.SITE;
+        word.setHint(site ? "Website, such as youtube.com" : "Word to block");
+        word.setInputType(site ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                : InputType.TYPE_CLASS_TEXT);
+        message.setText("");
+        choices();
+    }
+
+    /** Reading all names and icons takes a moment, so it runs next to the screen. */
+    private void chooseApps() {
+        if (loading) return;
+        loading = true;
+        choices();
+        new Thread(() -> {
+            List<Apps.App> all = Apps.all(this);
+            runOnUiThread(() -> {
+                loading = false;
+                choices();
+                if (isFinishing() || isDestroyed()) return;
+                Apps.choose(this, all, chosen.keySet(), ticked -> {
+                    chosen.clear();
+                    for (Apps.App a : all) if (ticked.contains(a.id)) chosen.put(a.id, a.name);
+                    choices();
+                });
+            });
+        }).start();
+    }
+
+    private String title(String key) {
+        String name = Rules.name(key);
+        return Rules.kind(key) == Rules.Kind.APP ? Apps.name(this, name) : name;
     }
 
     private void setStrict(boolean on) {
@@ -166,8 +228,8 @@ public class MainActivity extends Activity {
         choices();
     }
 
-    /** Shows what is turned on and lists the blocks. "added" slides in. */
-    private void refresh(String added) {
+    /** Shows what is turned on and lists the blocks. Those in "added" slide in. */
+    private void refresh(Set<String> added) {
         boolean on = serviceOn();
         ComponentName admin = new ComponentName(this, Admin.class);
         boolean safe = getSystemService(DevicePolicyManager.class).isAdminActive(admin);
@@ -200,15 +262,16 @@ public class MainActivity extends Activity {
             row.setPadding(pad, pad, pad, pad);
             LinearLayout names = new LinearLayout(this);
             names.setOrientation(LinearLayout.VERTICAL);
-            names.addView(Ui.text(this, b.getKey(), 17, R.color.text, true));
-            names.addView(Ui.text(this, (b.getValue().strict ? "Strict, until " : "Normal, until ")
-                    + when(b.getValue().until), 13, R.color.soft, false));
+            names.addView(Ui.text(this, title(b.getKey()), 17, R.color.text, true));
+            Rules.Kind what = Rules.kind(b.getKey());
+            names.addView(Ui.text(this, (what == Rules.Kind.APP ? "App, until " : what == Rules.Kind.SITE
+                    ? "Website, until " : b.getValue().strict ? "Strict, until " : "Normal, until ") + when(b.getValue().until), 13, R.color.soft, false));
             row.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
             TextView left = Ui.text(this, "", 15, R.color.text, false);
             leftTexts.put(b.getKey(), left);
             row.addView(left);
             list.addView(row, Ui.wide(this, 8));
-            if (b.getKey().equals(added)) Ui.slideIn(row);
+            if (added.contains(b.getKey())) Ui.slideIn(row);
         }
         lock.set(blocks.isEmpty());
         times(blocks);
@@ -226,7 +289,7 @@ public class MainActivity extends Activity {
     private void tick() {
         handler.removeCallbacks(tick);
         Map<String, Rules.Block> blocks = store.active();
-        if (blocks.size() != leftTexts.size()) refresh(null);
+        if (blocks.size() != leftTexts.size()) refresh(Set.of());
         else times(blocks);
         handler.postDelayed(tick, 1000);
     }
@@ -256,23 +319,43 @@ public class MainActivity extends Activity {
             return;
         }
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(word.getWindowToken(), 0);
-        String text = word.getText().toString().trim();
-        String end = when(minutes == 0 ? picked : store.now() + minutes * 60000L);
+        Rules.Kind what = kind;
+        List<String> items = what == Rules.Kind.APP
+                ? new ArrayList<>(chosen.keySet()) : List.of(word.getText().toString().trim());
+        if (items.isEmpty()) {
+            message.setText("Choose at least one app first.");
+            return;
+        }
+        // Look for mistakes first, so you only confirm what will really be locked.
+        String error = store.add(what, items, what == Rules.Kind.WORD && strict, until(), false);
+        message.setText(error == null ? "" : error);
+        if (error != null) return;
+        String names = what == Rules.Kind.APP ? String.join(", ", chosen.values())
+                : Rules.name(Rules.key(what, items.get(0)));
         new AlertDialog.Builder(this)
-                .setTitle("Lock \"" + text + "\"?")
-                .setMessage("It unlocks on " + end + ". You can't undo this before then. Browsers that can't be checked stay closed too.")
-                .setPositiveButton("Yes, lock it", (d, which) -> lockIt(text))
+                .setTitle(items.size() > 1 ? "Lock " + items.size() + " apps?" : "Lock \"" + names + "\"?")
+                .setMessage((items.size() > 1 ? names + "\n\n" : "") + "It unlocks on " + when(until())
+                        + ". You can't undo this before then."
+                        + (what == Rules.Kind.APP ? "" : " Browsers that can't be checked stay closed too."))
+                .setPositiveButton("Yes, lock it", (d, which) -> lockIt(what, items))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
 
-    private void lockIt(String text) {
-        long until = minutes == 0 ? picked : store.now() + minutes * 60000L;
-        String error = store.add(text, strict, until);
+    private long until() {
+        return minutes == 0 ? picked : store.now() + minutes * 60000L;
+    }
+
+    private void lockIt(Rules.Kind what, List<String> items) {
+        String error = store.add(what, items, what == Rules.Kind.WORD && strict, until(), true);
         message.setText(error == null ? "" : error);
         if (error != null) return;
         word.setText("");
-        refresh(text.toLowerCase(Locale.ROOT));
+        chosen.clear();
+        choices();
+        Set<String> added = new HashSet<>();
+        for (String item : items) added.add(Rules.key(what, item));
+        refresh(added);
         lock.close();
         lock.announceForAccessibility("Locked");
     }

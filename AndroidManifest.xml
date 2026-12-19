@@ -1,8 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- No internet permission on purpose: nothing can leave the phone. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.wordblocker.app">
-    <!-- Lets the app ask Android which apps are browsers. -->
+    <!-- Lets the app ask Android which apps are installed, and which are browsers, home screens or keyboards. -->
     <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />

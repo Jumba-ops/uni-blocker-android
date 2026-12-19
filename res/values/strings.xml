@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Word Blocker</string>
-    <string name="service_description">Checks the address, title and, for Strict words, the text of pages in your browsers, and covers pages with a word you blocked. During a block it also covers its own pages in Settings. Nothing is sent.</string>
+    <string name="app_name">Uni Blocker</string>
+    <string name="service_description">Checks the address, title and, for Strict words, the text of pages in your browsers, and covers pages with a word or website you blocked. Also covers the apps you blocked. During a block it also covers its own pages in Settings. Nothing is sent.</string>
     <string name="admin_description">Stops this app from being uninstalled. It can\'t erase or lock your phone. You can turn this off when no block is running.</string>
 </resources>

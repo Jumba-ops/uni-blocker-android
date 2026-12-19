@@ -28,7 +28,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
-/** Looks at the browsers on screen and covers what is blocked. */
+/** Looks at the apps on screen and covers what is blocked. */
 public class BlockService extends AccessibilityService {
     /** Address bars we know. Others are learned when a page is opened. */
     private static final Map<String, String> KNOWN_BARS = new HashMap<>();
@@ -37,7 +37,7 @@ public class BlockService extends AccessibilityService {
     }
 
     /** Places where this app could be switched off or removed. */
-    private static final Set<String> GUARDED = new HashSet<>(Arrays.asList(
+    static final Set<String> GUARDED = new HashSet<>(Arrays.asList(
             "com.android.settings", "com.miui.securitycenter",
             "com.android.packageinstaller", "com.google.android.packageinstaller",
             "com.miui.packageinstaller", "com.miui.global.packageinstaller",
@@ -45,7 +45,7 @@ public class BlockService extends AccessibilityService {
 
     private static final int MAX_PARTS = 1500; // Enough for a screen, without slowing the phone.
 
-    private enum Why { WORD, BROWSER, SETTINGS }
+    private enum Why { WORD, SITE, APP, BROWSER, SETTINGS }
 
     /** What is covered and why. */
     private static final class Hit {
@@ -118,10 +118,16 @@ public class BlockService extends AccessibilityService {
         if (store == null) return;
         Map<String, Rules.Block> blocks = store.active();
         boolean strict = false;
-        Rules.Block longest = null;
-        for (Rules.Block b : blocks.values()) {
+        boolean sites = false;
+        Rules.Block longest = null; // Of all blocks.
+        Rules.Block longestWeb = null; // Of the words and websites: only these matter in browsers.
+        for (Map.Entry<String, Rules.Block> e : blocks.entrySet()) {
+            Rules.Block b = e.getValue();
             strict |= b.strict;
+            sites |= Rules.kind(e.getKey()) == Rules.Kind.SITE;
             if (longest == null || b.until > longest.until) longest = b;
+            if (Rules.kind(e.getKey()) == Rules.Kind.APP) continue;
+            if (longestWeb == null || b.until > longestWeb.until) longestWeb = b;
         }
 
         Hit hit = null;
@@ -129,9 +135,19 @@ public class BlockService extends AccessibilityService {
         boolean again = false;
         for (AccessibilityWindowInfo window : getWindows()) {
             if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            // A small floating video stays on top of the home screen. Covering it would lock the whole phone.
+            if (window.isInPictureInPictureMode()) continue;
             AccessibilityNodeInfo root = window.getRoot();
-            if (root == null || root.getPackageName() == null) continue;
+            if (root == null || root.getPackageName() == null) {
+                again |= longest != null; // Still starting: look again in a moment.
+                continue;
+            }
             String app = root.getPackageName().toString();
+            Rules.Block whole = blocks.get(Rules.key(Rules.Kind.APP, app));
+            if (whole != null) {
+                hit = new Hit(Why.APP, app, whole);
+                continue;
+            }
 
             if (GUARDED.contains(app)) {
                 again |= longest != null;
@@ -142,28 +158,35 @@ public class BlockService extends AccessibilityService {
             }
             if (!browsers().contains(app)) continue;
             boolean known = KNOWN_BARS.containsKey(app) || store.addressBar(app) != null;
-            if (longest == null && known) continue; // Nothing blocked, nothing to learn.
+            if (longestWeb == null && known) continue; // Nothing blocked, nothing to learn.
 
             Page page = read(app, root);
             if (page.seen()) {
                 known = true;
                 unreadSince.remove(app);
             }
-            if (longest == null) continue;
+            if (longestWeb == null) continue;
             again = true;
             if (!known) {
                 // Give a browser a moment to start before closing it off.
                 long since = unreadSince.computeIfAbsent(app, a -> SystemClock.elapsedRealtime());
-                if (SystemClock.elapsedRealtime() - since >= 1500) hit = new Hit(Why.BROWSER, app, longest);
+                if (SystemClock.elapsedRealtime() - since >= 1500) hit = new Hit(Why.BROWSER, app, longestWeb);
                 continue;
             }
             if (page.typing) continue; // No page has been opened yet.
             String word = page.address == null ? null : Rules.inAddress(page.address, blocks);
             if (word == null) word = Rules.inText(page.title, blocks, false);
             if (word == null && strict && page.web != null) word = inPage(page.web, blocks);
+            String site = word == null ? Rules.onSite(page.address, blocks) : null;
+            boolean ours = covered != null && covered.app.equals(app);
             if (word != null) hit = new Hit(Why.WORD, app, blocks.get(word));
+            else if (site != null) hit = new Hit(Why.SITE, app, blocks.get(site));
+            // A page is open, but this browser doesn't show us its address.
+            else if (sites && page.title != null && "".equals(store.addressBar(app))) {
+                hit = new Hit(Why.BROWSER, app, longestWeb);
+            }
             // Nothing readable for a moment, such as while loading: leave the cover on.
-            else if (!page.seen() && covered != null && covered.app.equals(app)) keep = true;
+            else if (ours && (!page.seen() || covered.why == Why.SITE && page.address == null)) keep = true;
         }
 
         if (hit != null) show(hit);
@@ -176,21 +199,22 @@ public class BlockService extends AccessibilityService {
     private Page read(String app, AccessibilityNodeInfo root) {
         Page page = new Page();
         String bar = KNOWN_BARS.containsKey(app) ? KNOWN_BARS.get(app) : store.addressBar(app);
-        if (bar != null && !bar.isEmpty()) {
+        if ("".equals(bar)) bar = null; // Only the title was readable so far: keep looking for the address.
+        if (bar != null) {
             for (AccessibilityNodeInfo node : root.findAccessibilityNodeInfosByViewId(bar)) address(page, node);
         }
         ArrayDeque<AccessibilityNodeInfo> todo = new ArrayDeque<>();
         todo.add(root);
-        for (int i = 0; i < MAX_PARTS && !todo.isEmpty() && page.title == null; i++) {
+        for (int i = 0; i < MAX_PARTS && !todo.isEmpty() && (page.title == null || bar == null); i++) {
             AccessibilityNodeInfo node = todo.poll();
             if ("android.webkit.WebView".contentEquals(node.getClassName() == null ? "" : node.getClassName())) {
                 if (page.web == null) page.web = node;
                 CharSequence title = node.getText() != null ? node.getText() : node.getContentDescription();
                 // Some browsers have an empty one first, with the real page inside it.
-                if (title != null && title.length() > 0) page.title = title.toString();
+                if (page.title == null && title != null && title.length() > 0) page.title = title.toString();
             }
             String id = node.getViewIdResourceName();
-            if (bar == null && id != null && id.matches("(?i).*(url|address|omnibox|location).*")
+            if (bar == null && id != null && id.matches("(?i).*(url|address|omnibox|omnibar|location).*")
                     && Rules.looksLikeAddress(node.getText())) {
                 bar = id;
                 address(page, node);
@@ -262,11 +286,12 @@ public class BlockService extends AccessibilityService {
         box.addView(circle, new LinearLayout.LayoutParams(Ui.dp(c, 152), Ui.dp(c, 152)));
         center(box, Ui.text(c, hit.why == Why.BROWSER ? "Browser closed" : "Blocked", 28, R.color.text, true), 24);
         center(box, Ui.text(c, reason(hit), 16, R.color.soft, false), 8);
-        if (hit.why == Why.WORD) {
+        boolean page = hit.why == Why.WORD || hit.why == Why.SITE;
+        if (page) {
             box.addView(Ui.button(c, "Search something else", true, v -> searchElse()), Ui.wide(c, 32));
         }
-        box.addView(Ui.button(c, "Go to home screen", hit.why != Why.WORD,
-                v -> performGlobalAction(GLOBAL_ACTION_HOME)), Ui.wide(c, hit.why == Why.WORD ? 8 : 32));
+        box.addView(Ui.button(c, "Go to home screen", !page,
+                v -> performGlobalAction(GLOBAL_ACTION_HOME)), Ui.wide(c, page ? 8 : 32));
 
         cover = new FrameLayout(c);
         cover.setBackgroundColor(c.getColor(R.color.page));
@@ -294,10 +319,12 @@ public class BlockService extends AccessibilityService {
                 .format(new Date(hit.block.until));
         switch (hit.why) {
             case SETTINGS:
-                return "You can change Word Blocker again after " + until + ".";
+                return "You can change Uni Blocker again after " + until + ".";
             case BROWSER:
-                return "Word Blocker can't check this browser yet, so it stays closed until " + until
+                return "Uni Blocker can't check this browser yet, so it stays closed until " + until
                         + ". To use it next time, open a website in it before you start a block.";
+            case APP:
+                return "You locked " + Apps.name(this, hit.app) + " until " + until + ".";
             default:
                 return "You locked this until " + until + ".";
         }

@@ -4,13 +4,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.provider.Settings;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
 /** Keeps the blocks on the phone, so they survive a restart. */
 final class Store {
     private final Context context;
-    private final SharedPreferences blocks; // word -> end time
+    private final SharedPreferences blocks; // word, app or website -> end time
     private final SharedPreferences details; // start time and Strict for each word
     private final SharedPreferences clock;
     private final SharedPreferences browsers; // browser -> name of its address bar, or ""
@@ -65,11 +66,15 @@ final class Store {
         return left;
     }
 
-    synchronized String add(String word, boolean strict, long until) {
+    /** Adds all or, if one is refused, none. With "save" off it only looks for an error. */
+    synchronized String add(Rules.Kind kind, List<String> items, boolean strict, long until, boolean save) {
         Map<String, Rules.Block> left = active();
         long now = now();
-        String error = Rules.add(left, word, strict, until, now);
-        if (error != null) return error;
+        for (String item : items) {
+            String error = Rules.add(left, kind, item, strict, until, now);
+            if (error != null) return error;
+        }
+        if (!save) return null;
         save(now, System.currentTimeMillis(), SystemClock.elapsedRealtime(), startCount());
         write(left);
         return null;

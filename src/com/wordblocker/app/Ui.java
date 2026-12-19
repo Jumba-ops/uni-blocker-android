@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -42,6 +43,17 @@ final class Ui {
         return t;
     }
 
+    static EditText field(Context c, String hint) {
+        EditText e = new EditText(c);
+        e.setHint(hint);
+        e.setSingleLine();
+        e.setTextColor(c.getColor(R.color.text));
+        e.setHintTextColor(c.getColor(R.color.soft));
+        e.setBackground(box(c, R.color.card, R.color.line));
+        e.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        return e;
+    }
+
     /** A button that dips slightly under the finger. */
     static TextView button(Context c, String text, boolean main, View.OnClickListener action) {
         TextView b = text(c, text, 16, main ? R.color.on_main : R.color.text, true);
@@ -68,7 +80,7 @@ final class Ui {
         return b;
     }
 
-    /** Marks a choice, such as "3 min" or "Strict", as picked. */
+    /** Marks a choice, such as "1 day" or "Strict", as picked. */
     static void pick(TextView b, boolean picked) {
         Context c = b.getContext();
         b.setSelected(picked);
