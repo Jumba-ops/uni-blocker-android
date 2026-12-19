@@ -2,9 +2,22 @@
 
 Block words, apps and websites on your phone until a date you choose. Made for people who want to keep themselves away from something.
 
+## ⬇ Download
+
+| Version | Blocks | Longest block | Download |
+|---|---|---|---|
+| **0.5** (newest) | Words, apps and websites | 1 month | **[⬇ Download 0.5](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.5/uni-blocker.apk)** |
+| **0.4** (old name: Word Blocker) | Words only | 1 year | **[⬇ Download 0.4](https://github.com/Jumba-ops/uni-blocker-android/releases/download/v0.4/word-blocker.apk)** |
+
+Needs Android 10 or newer. [How to install](#install)
+
+You can only have one version on your phone. Installing 0.5 over 0.4 keeps your blocks. To go back to 0.4, uninstall 0.5 first, which only works when no block is running.
+
 > **Early version. A block can't be undone.** There is no unlock button. Start with a 1 hour block to see if it works on your phone.
 
 ## What it does
+
+This describes version 0.5. Version 0.4 only blocks words, for up to 1 year.
 
 - **Words:** covers web pages that contain a word you blocked. **Normal** checks the web address and the page title. **Strict** also checks the text on the page.
 - **Apps:** covers the apps you picked when you open them.
@@ -17,9 +30,9 @@ Block words, apps and websites on your phone until a date you choose. Made for p
 
 You need a phone with Android 10 or newer. iPhones don't work.
 
-1. On your phone, open [Releases](../../releases) and download `uni-blocker.apk`.
+1. On your phone, tap a version under [Download](#-download).
 2. Open the file and allow the installation if Android asks.
-3. Open Uni Blocker and tap **Turn on blocking (Accessibility)**. Switch on Uni Blocker. The badge in the app should say **On**.
+3. Open the app and tap **Turn on blocking (Accessibility)**. Switch on the app there. The badge in the app should say **On**.
 4. Optional: tap **Turn on uninstall protection**.
 5. Open any website once in each browser you use, so the app can learn to read it.
 
